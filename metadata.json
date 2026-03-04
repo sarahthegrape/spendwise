@@ -1,0 +1,5 @@
+{
+  "name": "SpendWise: AI Expense Tracker",
+  "description": "Automatically extract and categorize transactions from screenshots and statements using AI.",
+  "requestFramePermissions": []
+}
