@@ -1,100 +1,39 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  Upload, 
-  Plus, 
-  Trash2, 
-  PieChart as PieChartIcon, 
-  List, 
-  TrendingUp, 
-  TrendingDown,
-  DollarSign,
-  Calendar,
-  Store,
-  Tag,
-  Loader2,
-  ChevronRight,
-  FileText,
-  Edit2,
-  X,
-  Settings,
-  Palette,
-  Wallet,
-  History,
-  ArrowRight,
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
-  Eye,
-  EyeOff,
-  Camera,
-  Maximize2,
-  Maximize,
-  Minimize2,
-  CheckCircle,
-  AlertCircle,
-  GripVertical,
-  Lock,
-  Unlock,
-  RotateCcw
+  Upload, Plus, Trash2, PieChart as PieChartIcon, List, TrendingUp, TrendingDown,
+  DollarSign, Calendar, Store, Tag, Loader2, ChevronRight, FileText, Edit2, X,
+  Settings, Palette, Wallet, History, ArrowRight, TrendingUp as TrendingUpIcon,
+  TrendingDown as TrendingDownIcon, Eye, EyeOff, Camera, Maximize2, Maximize,
+  Minimize2, CheckCircle, AlertCircle, GripVertical, Lock, Unlock, RotateCcw
 } from 'lucide-react';
 import { 
-  PieChart, 
-  Pie, 
-  Cell, 
-  ResponsiveContainer, 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Legend,
-  LineChart,
-  Line,
-  AreaChart,
-  Area
+  PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, 
+  Tooltip, Legend, LineChart, Line, AreaChart, Area
 } from 'recharts';
 import { 
-  DndContext, 
-  closestCenter, 
-  KeyboardSensor, 
-  PointerSensor, 
-  useSensor, 
-  useSensors, 
-  DragEndEvent,
-  DragOverlay,
-  defaultDropAnimationSideEffects
+  DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, 
+  useSensors, DragEndEvent, DragOverlay, defaultDropAnimationSideEffects
 } from '@dnd-kit/core';
 import { 
-  arrayMove, 
-  SortableContext, 
-  sortableKeyboardCoordinates, 
-  verticalListSortingStrategy, 
-  rectSortingStrategy,
-  useSortable 
+  arrayMove, SortableContext, sortableKeyboardCoordinates, 
+  verticalListSortingStrategy, rectSortingStrategy, useSortable 
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  format, 
-  parseISO, 
-  startOfMonth, 
-  endOfMonth, 
-  isWithinInterval, 
-  subDays, 
-  subMonths, 
-  subYears,
-  startOfYear,
-  endOfYear,
-  eachMonthOfInterval,
-  eachDayOfInterval,
-  isSameMonth,
-  isSameYear,
-  isSameDay
+  format, parseISO, startOfMonth, endOfMonth, isWithinInterval, subDays, 
+  subMonths, subYears, startOfYear, endOfYear, eachMonthOfInterval, 
+  eachDayOfInterval, isSameMonth, isSameYear, isSameDay
 } from 'date-fns';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 import { Transaction, Category, DEFAULT_COLORS, Asset, Liability, NetWorthSnapshot, NetWorthCategory } from './types';
 import { processImage } from './services/geminiService';
+import * as api from './lib/api';
+
+import { supabase } from './lib/supabase';
+import AuthComponent from './components/Auth';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -193,7 +132,7 @@ export default function App() {
   const [isSnapshotModalOpen, setIsSnapshotModalOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRange>('month');
-  const [selectedDate, setSelectedDate] = useState(new Date(2026, 2, 4)); // Mar 4, 2026 based on context
+  const [selectedDate, setSelectedDate] = useState(new Date(2026, 2, 4));
   const [netWorthVisible, setNetWorthVisible] = useState(() => {
     const saved = localStorage.getItem('netWorthVisible');
     return saved !== null ? JSON.parse(saved) : true;
@@ -203,6 +142,10 @@ export default function App() {
     const saved = localStorage.getItem('expandedCategories');
     return saved ? JSON.parse(saved) : {};
   });
+
+  const [user, setUser] = useState<any>(null);
+const [loading, setLoading] = useState(true);
+
 
   const [netWorthCategories, setNetWorthCategories] = useState<NetWorthCategory[]>([]);
   const [isNWCategoryModalOpen, setIsNWCategoryModalOpen] = useState(false);
@@ -242,6 +185,21 @@ export default function App() {
     localStorage.setItem('dashboardLayout', JSON.stringify(dashboardLayout));
   }, [dashboardLayout]);
 
+  useEffect(() => {
+    // Check current session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+  
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+  
+    return () => subscription.unsubscribe();
+  }, []);
+  
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -300,10 +258,10 @@ export default function App() {
     setTimeout(() => setToast(null), 3000);
   };
 
+  // ✅ FIXED: All fetch functions now use Supabase API
   const fetchTransactions = useCallback(async () => {
     try {
-      const res = await fetch('/api/transactions');
-      const data = await res.json();
+      const data = await api.getTransactions();
       setTransactions(data);
     } catch (err) {
       console.error('Failed to fetch transactions', err);
@@ -312,8 +270,7 @@ export default function App() {
 
   const fetchCategories = useCallback(async () => {
     try {
-      const res = await fetch('/api/categories');
-      const data = await res.json();
+      const data = await api.getCategories();
       setCategories(data);
     } catch (err) {
       console.error('Failed to fetch categories', err);
@@ -322,8 +279,7 @@ export default function App() {
 
   const fetchAssets = useCallback(async () => {
     try {
-      const res = await fetch('/api/assets');
-      const data = await res.json();
+      const data = await api.getAssets();
       setAssets(data);
     } catch (err) {
       console.error('Failed to fetch assets', err);
@@ -332,8 +288,7 @@ export default function App() {
 
   const fetchLiabilities = useCallback(async () => {
     try {
-      const res = await fetch('/api/liabilities');
-      const data = await res.json();
+      const data = await api.getLiabilities();
       setLiabilities(data);
     } catch (err) {
       console.error('Failed to fetch liabilities', err);
@@ -342,8 +297,7 @@ export default function App() {
 
   const fetchSnapshots = useCallback(async () => {
     try {
-      const res = await fetch('/api/snapshots');
-      const data = await res.json();
+      const data = await api.getSnapshots();
       setSnapshots(data);
     } catch (err) {
       console.error('Failed to fetch snapshots', err);
@@ -352,8 +306,7 @@ export default function App() {
 
   const fetchNWCategories = useCallback(async () => {
     try {
-      const res = await fetch('/api/net-worth-categories');
-      const data = await res.json();
+      const data = await api.getNetWorthCategories();
       setNetWorthCategories(data);
     } catch (err) {
       console.error('Failed to fetch net worth categories', err);
@@ -371,11 +324,7 @@ export default function App() {
 
   const handleCreateNWCategory = async (name: string, icon: string, type: 'asset' | 'liability') => {
     try {
-      await fetch('/api/net-worth-categories', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, icon, type }),
-      });
+      await api.createNetWorthCategory({ name, icon, type });
       fetchNWCategories();
     } catch (err) {
       console.error('Failed to create net worth category', err);
@@ -384,11 +333,7 @@ export default function App() {
 
   const handleUpdateNWCategory = async (id: number, name: string, icon: string, type: 'asset' | 'liability') => {
     try {
-      await fetch(`/api/net-worth-categories/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, icon, type }),
-      });
+      await api.updateNetWorthCategory(id, { name, icon, type });
       fetchNWCategories();
     } catch (err) {
       console.error('Failed to update net worth category', err);
@@ -397,16 +342,12 @@ export default function App() {
 
   const handleDeleteNWCategory = async (id: number) => {
     try {
-      const res = await fetch(`/api/net-worth-categories/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const error = await res.json();
-        showToast(error.error || 'Failed to delete category', 'error');
-        return;
-      }
+      await api.deleteNetWorthCategory(id);
       fetchNWCategories();
       showToast('Category deleted');
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to delete net worth category', err);
+      showToast(err.message || 'Failed to delete category', 'error');
     }
   };
 
@@ -423,99 +364,80 @@ export default function App() {
         const base64 = e.target?.result as string;
         const results = await processImage(base64, file.type, categories.map(c => c.name));
         
-        // Save each extracted transaction
         for (const tx of results) {
-          await fetch('/api/transactions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(tx),
-          });
+          await api.createTransaction(tx);
         }
         fetchTransactions();
+        showToast('Receipt processed successfully!');
       };
       reader.readAsDataURL(file);
     } catch (err) {
       console.error('Upload failed', err);
+      showToast('Upload failed', 'error');
     } finally {
       setIsUploading(false);
     }
   };
 
   const updateTransaction = async (tx: Transaction) => {
-    if (tx.id) {
-      try {
-        await fetch(`/api/transactions/${tx.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(tx),
-        });
-        fetchTransactions();
-        setEditingTransaction(null);
-      } catch (err) {
-        console.error('Update failed', err);
+    try {
+      if (tx.id) {
+        await api.updateTransaction(tx.id, tx);
+        showToast('Transaction updated');
+      } else {
+        await api.createTransaction(tx);
+        showToast('Transaction added');
       }
-    } else {
-      try {
-        await fetch('/api/transactions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(tx),
-        });
-        fetchTransactions();
-        setEditingTransaction(null);
-      } catch (err) {
-        console.error('Create failed', err);
-      }
+      fetchTransactions();
+      setEditingTransaction(null);
+    } catch (err) {
+      console.error('Transaction save failed', err);
+      showToast('Failed to save transaction', 'error');
     }
   };
 
   const deleteTransaction = async (id: number) => {
     try {
-      await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
+      await api.deleteTransaction(id);
       fetchTransactions();
+      showToast('Transaction deleted');
     } catch (err) {
       console.error('Delete failed', err);
+      showToast('Failed to delete', 'error');
     }
   };
 
   const handleCreateCategory = async (name: string, color: string, type: 'income' | 'expense' | 'both') => {
     try {
-      await fetch('/api/categories', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, color, type }),
-      });
+      await api.createCategory({ name, color, type });
       fetchCategories();
+      showToast('Category created');
     } catch (err) {
       console.error('Failed to create category', err);
+      showToast('Failed to create category', 'error');
     }
   };
 
   const handleUpdateCategory = async (id: number, name: string, color: string, type: 'income' | 'expense' | 'both') => {
     try {
-      await fetch(`/api/categories/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, color, type }),
-      });
+      await api.updateCategory(id, { name, color, type });
       fetchCategories();
-      fetchTransactions(); // Transactions might need re-rendering if category name changed
+      fetchTransactions();
+      showToast('Category updated');
     } catch (err) {
       console.error('Failed to update category', err);
+      showToast('Failed to update category', 'error');
     }
   };
 
   const handleDeleteCategory = async (id: number) => {
     try {
-      const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const error = await res.json();
-        alert(error.error || 'Failed to delete category');
-        return;
-      }
+      await api.deleteCategory(id);
       fetchCategories();
-    } catch (err) {
+      showToast('Category deleted');
+    } catch (err: any) {
       console.error('Failed to delete category', err);
+      showToast(err.message || 'Failed to delete category', 'error');
     }
   };
 
@@ -527,14 +449,12 @@ export default function App() {
   };
 
   const updateAsset = async (asset: Asset) => {
-    const method = asset.id ? 'PUT' : 'POST';
-    const url = asset.id ? `/api/assets/${asset.id}` : '/api/assets';
     try {
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(asset),
-      });
+      if (asset.id) {
+        await api.updateAsset(asset.id, asset);
+      } else {
+        await api.createAsset(asset);
+      }
       fetchAssets();
       setEditingAsset(null);
       showToast(asset.id ? 'Asset updated' : 'Asset added');
@@ -546,22 +466,22 @@ export default function App() {
 
   const deleteAsset = async (id: number) => {
     try {
-      await fetch(`/api/assets/${id}`, { method: 'DELETE' });
+      await api.deleteAsset(id);
       fetchAssets();
+      showToast('Asset deleted');
     } catch (err) {
       console.error('Asset delete failed', err);
+      showToast('Failed to delete asset', 'error');
     }
   };
 
   const updateLiability = async (liability: Liability) => {
-    const method = liability.id ? 'PUT' : 'POST';
-    const url = liability.id ? `/api/liabilities/${liability.id}` : '/api/liabilities';
     try {
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(liability),
-      });
+      if (liability.id) {
+        await api.updateLiability(liability.id, liability);
+      } else {
+        await api.createLiability(liability);
+      }
       fetchLiabilities();
       setEditingLiability(null);
       showToast(liability.id ? 'Liability updated' : 'Liability added');
@@ -573,20 +493,18 @@ export default function App() {
 
   const deleteLiability = async (id: number) => {
     try {
-      await fetch(`/api/liabilities/${id}`, { method: 'DELETE' });
+      await api.deleteLiability(id);
       fetchLiabilities();
+      showToast('Liability deleted');
     } catch (err) {
       console.error('Liability delete failed', err);
+      showToast('Failed to delete liability', 'error');
     }
   };
 
   const createSnapshot = async (notes: string, date?: string) => {
     try {
-      await fetch('/api/snapshots', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes, date }),
-      });
+      await api.createSnapshot({ notes, date });
       fetchSnapshots();
       setIsSnapshotModalOpen(false);
       showToast('Snapshot created successfully!');
@@ -733,6 +651,20 @@ export default function App() {
       type: 'expense'
     });
   };
+
+  // Show loading spinner while checking auth
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="animate-spin text-indigo-600" size={48} />
+      </div>
+    );
+  }
+
+  // Show login page if not authenticated
+  if (!user) {
+    return <AuthComponent />;
+  }
 
   return (
     <div className="min-h-screen flex flex-col">
